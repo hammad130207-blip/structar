@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Structar</title>
+  <script src="https://aframe.io/releases/1.4.2/aframe.min.js"></script>
+  <script src="https://raw.githack.com/AR-js-org/AR.js/master/aframe/build/aframe-ar.js"></script>
+  <style>
+    #controls {
+      position: fixed; bottom: 10px; left: 50%; transform: translateX(-50%);
+      z-index: 999; display: flex; flex-direction: column; gap: 8px;
+      background: rgba(0,0,0,0.6); padding: 8px; border-radius: 8px;
+    }
+    #controls .row { display: flex; gap: 8px; justify-content: center; }
+    #controls input { width: 70px; padding: 8px; font-size: 16px; }
+    #controls button { padding: 8px 12px; font-size: 16px; }
+    #controls button.active { background: #4caf50; color: white; }
+    #arjs-video { z-index: -1 !important; }
+  </style>
+</head>
+<body style="margin: 0; overflow: hidden;">
+  <a-scene vr-mode-ui="enabled: false"
+           renderer="logarithmicDepthBuffer: true; alpha: true"
+           arjs="sourceType: webcam; sourceWidth: 1280; sourceHeight: 720; displayWidth: 1280; displayHeight: 720; debugUIEnabled: false;">
+    <a-marker preset="hiro">
+      <a-entity id="stackRoot" rotation="-90 0 0"></a-entity>
+      <a-entity id="queueRoot" rotation="-90 0 0" visible="false"></a-entity>
+      <a-entity id="listRoot" rotation="-90 0 0" scale="0.6 0.6 0.6" visible="false"></a-entity>
+    </a-marker>
+    <a-entity camera></a-entity>
+  </a-scene>
+
+  <div id="controls">
+    <div class="row">
+      <button id="tabStack" class="active">Stack</button>
+      <button id="tabQueue">Queue</button>
+      <button id="tabList">List</button>
+    </div>
+    <div class="row">
+      <input id="val" type="number" placeholder="value" value="40">
+      <button id="addBtn">Push</button>
+      <button id="remBtn">Pop</button>
+      <button id="headBtn" style="display:none">Head</button>
+    </div>
+  </div>
+
+  <script>
+    const API = ""; // "" when served by Spring Boot; "http://localhost:8080" for Live Server
+    const roots = {
+      stack: document.getElementById("stackRoot"),
+      queue: document.getElementById("queueRoot"),
+      list: document.getElementById("listRoot")
+    };
+    const COLORS = ["blue", "green", "orange", "red", "purple", "teal"];
+    const H = 0.8;    // block height
+    const GAP = 1.1;  // queue spacing
+    const LGAP = 1.7; // linked list spacing
+    let mode = "stack";
+
+    async function callApi(path) {
+      const res = await fetch(API + path, {
+        headers: { "ngrok-skip-browser-warning": "true" }
+      });
+      const data = await res.json();
+      console.log("Java reply:", data);
+      return data;
+    }
+
+    function makeBlock(value, index, pos) {
+      const block = document.createElement("a-entity");
+      block.setAttribute("position", pos);
+
+      // cube-shaped block instead of a tall bar
+      const box = document.createElement("a-box");
+      box.setAttribute("scale", `${H} ${H} ${H}`);
+      box.setAttribute("color", COLORS[index % COLORS.length]);
+      block.appendChild(box);
+
+      // number that always turns to face the camera
+      const label = document.createElement("a-text");
+      label.setAttribute("value", value);
+      label.setAttribute("position", `0 0 ${H / 2 + 0.05}`);
+      label.setAttribute("align", "center");
+      label.setAttribute("color", "white");
+      label.setAttribute("width", "6");
+      label.setAttribute("look-at", "[camera]");
+      block.appendChild(label);
+
+      return block;
+    }
+
+    // ---------- STACK ----------
+    function addStackBlock(value, index, animate) {
+      const y = index * H + H / 2;
+      const block = makeBlock(value, index, `0 ${y} 0`);
+      if (animate) {
+        block.setAttribute("animation",
+          `property: position; from: 0 ${y + 3} 0; to: 0 ${y} 0; dur: 500; easing: easeOutBounce`);
+      }
+      roots.stack.appendChild(block);
+    }
+
+    function removeTopStackBlock() {
+      const blocks = Array.from(roots.stack.children).filter(b => !b.dataset.leaving);
+      if (blocks.length === 0) return;
+      const top = blocks[blocks.length - 1];
+      top.dataset.leaving = "1";
+      const pos = top.getAttribute("position");
+      top.setAttribute("animation",
+        `property: position; to: 0 ${pos.y + 3} 0; dur: 400; easing: easeInQuad`);
+      setTimeout(() => top.remove(), 400);
+    }
+
+    // ---------- QUEUE ----------
+    function qx(i) { return i * GAP - GAP; }
+
+    function addQueueBlock(value, index, animate) {
+      const block = makeBlock(value, index, `${qx(index)} ${H / 2} 0`);
+      if (animate) {
+        block.setAttribute("animation",
+          `property: position; from: ${qx(index)} ${H / 2 + 3} 0; to: ${qx(index)} ${H / 2} 0; dur: 500; easing: easeOutBounce`);
+      }
+      roots.queue.appendChild(block);
+    }
+
+    function removeFrontQueueBlock() {
+      const blocks = Array.from(roots.queue.children).filter(b => !b.dataset.leaving);
+      if (blocks.length === 0) return;
+      const front = blocks[0];
+      front.dataset.leaving = "1";
+      const pos = front.getAttribute("position");
+      front.setAttribute("animation",
+        `property: position; to: ${pos.x} ${pos.y + 3} 0; dur: 400; easing: easeInQuad`);
+      setTimeout(() => front.remove(), 400);
+      blocks.slice(1).forEach((b, i) => {
+        b.setAttribute("animation__shift",
+          `property: position; to: ${qx(i)} ${H / 2} 0; dur: 400; easing: easeInOutQuad`);
+      });
+    }
+
+    // ---------- LINKED LIST ----------
+    function makeArrow(x) {
+      const g = document.createElement("a-entity");
+      g.setAttribute("position", `${x} ${H / 2} 0`);
+      const shaft = document.createElement("a-cylinder");
+      shaft.setAttribute("radius", "0.05");
+      shaft.setAttribute("height", "0.4");
+      shaft.setAttribute("rotation", "0 0 90");
+      shaft.setAttribute("position", "-0.1 0 0");
+      shaft.setAttribute("color", "white");
+      g.appendChild(shaft);
+      const head = document.createElement("a-cone");
+      head.setAttribute("radius-bottom", "0.15");
+      head.setAttribute("radius-top", "0");
+      head.setAttribute("height", "0.25");
+      head.setAttribute("rotation", "0 0 -90");
+      head.setAttribute("position", "0.2 0 0");
+      head.setAttribute("color", "white");
+      g.appendChild(head);
+      return g;
+    }
+
+    // redraws the whole list; newIndex gets the drop-in animation
+    function renderList(values, newIndex) {
+      const root = roots.list;
+      while (root.firstChild) root.removeChild(root.firstChild);
+      const offset = (values.length - 1) * LGAP / 2;
+      values.forEach((v, i) => {
+        const x = i * LGAP - offset;
+        const block = makeBlock(v, i, `${x} ${H / 2} 0`);
+        if (i === newIndex) {
+          block.setAttribute("animation",
+            `property: position; from: ${x} ${H / 2 + 3} 0; to: ${x} ${H / 2} 0; dur: 500; easing: easeOutBounce`);
+        }
+        root.appendChild(block);
+        if (i < values.length - 1) root.appendChild(makeArrow(x + LGAP / 2));
+      });
+    }
+
+    // ---------- UI ----------
+    const LABELS = {
+      stack: ["Push", "Pop"],
+      queue: ["Enqueue", "Dequeue"],
+      list: ["Tail", "Delete"]
+    };
+
+    function setMode(m) {
+      mode = m;
+      Object.keys(roots).forEach(k => roots[k].setAttribute("visible", k === m));
+      document.getElementById("tabStack").classList.toggle("active", m === "stack");
+      document.getElementById("tabQueue").classList.toggle("active", m === "queue");
+      document.getElementById("tabList").classList.toggle("active", m === "list");
+      document.getElementById("addBtn").textContent = LABELS[m][0];
+      document.getElementById("remBtn").textContent = LABELS[m][1];
+      document.getElementById("headBtn").style.display = m === "list" ? "" : "none";
+    }
+    document.getElementById("tabStack").onclick = () => setMode("stack");
+    document.getElementById("tabQueue").onclick = () => setMode("queue");
+    document.getElementById("tabList").onclick = () => setMode("list");
+
+    function readVal() {
+      const v = parseInt(document.getElementById("val").value);
+      return isNaN(v) ? null : v;
+    }
+
+    document.getElementById("addBtn").onclick = async () => {
+      const v = readVal();
+      if (v === null) return;
+      if (mode === "stack") {
+        const d = await callApi("/stack/push/" + v);
+        addStackBlock(v, d.size - 1, true);
+      } else if (mode === "queue") {
+        const d = await callApi("/queue/enqueue/" + v);
+        addQueueBlock(v, d.size - 1, true);
+      } else {
+        const d = await callApi("/list/insertTail/" + v);
+        renderList(d.list, d.size - 1);
+      }
+    };
+
+    document.getElementById("headBtn").onclick = async () => {
+      const v = readVal();
+      if (v === null) return;
+      const d = await callApi("/list/insertHead/" + v);
+      renderList(d.list, 0);
+    };
+
+    document.getElementById("remBtn").onclick = async () => {
+      if (mode === "stack") {
+        const d = await callApi("/stack/pop");
+        if (!d.error) removeTopStackBlock();
+      } else if (mode === "queue") {
+        const d = await callApi("/queue/dequeue");
+        if (!d.error) removeFrontQueueBlock();
+      } else {
+        const v = readVal();
+        if (v === null) return;
+        const d = await callApi("/list/delete/" + v);
+        if (!d.error) renderList(d.list, -1);
+      }
+    };
+
+    // On load, draw whatever Java already holds
+    (async () => {
+      const s = await callApi("/stack/state");
+      s.stack.forEach((v, i) => addStackBlock(v, i, false));
+      const q = await callApi("/queue/state");
+      q.queue.forEach((v, i) => addQueueBlock(v, i, false));
+      const l = await callApi("/list/state");
+      renderList(l.list, -1);
+    })();
+  </script>
+</body>
+</html>
