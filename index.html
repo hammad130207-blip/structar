@@ -84,12 +84,13 @@
       // flat value label on the +Y face (facing camera), reading upright
       const label = document.createElement("a-text");
       label.setAttribute("value", String(value));
-      label.setAttribute("position", `0 ${SIZE / 2 + 0.01} 0`);
+      label.setAttribute("position", `0 ${SIZE / 2 + 0.04} 0`);
       label.setAttribute("rotation", "-90 0 0");
       label.setAttribute("align", "center");
       label.setAttribute("baseline", "center");
+      label.setAttribute("side", "double");
       label.setAttribute("color", "#FFFFFF");
-      label.setAttribute("width", "2.6");
+      label.setAttribute("width", "3.2");
       block.appendChild(label);
 
       return block;
