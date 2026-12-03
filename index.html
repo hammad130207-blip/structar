@@ -5,7 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Structar</title>
   <script src="https://aframe.io/releases/1.4.2/aframe.min.js"></script>
-  <script src="https://unpkg.com/aframe-look-at-component@0.8.0/dist/aframe-look-at-component.min.js"></script>
   <script src="https://raw.githack.com/AR-js-org/AR.js/master/aframe/build/aframe-ar.js"></script>
   <style>
     #controls {
@@ -25,9 +24,9 @@
            renderer="logarithmicDepthBuffer: true; alpha: true"
            arjs="sourceType: webcam; sourceWidth: 1280; sourceHeight: 720; displayWidth: 1280; displayHeight: 720; debugUIEnabled: false;">
     <a-marker preset="hiro">
-      <a-entity id="stackRoot" rotation="-90 0 0"></a-entity>
-      <a-entity id="queueRoot" rotation="-90 0 0" visible="false"></a-entity>
-      <a-entity id="listRoot" rotation="-90 0 0" scale="0.6 0.6 0.6" visible="false"></a-entity>
+      <a-entity id="stackRoot" scale="0.7 0.7 0.7"></a-entity>
+      <a-entity id="queueRoot" scale="0.7 0.7 0.7" visible="false"></a-entity>
+      <a-entity id="listRoot" scale="0.6 0.6 0.6" visible="false"></a-entity>
     </a-marker>
     <a-entity camera></a-entity>
   </a-scene>
@@ -56,10 +55,9 @@
     const COLORS = ["#1565c0", "#2e7d32", "#e65100", "#c62828", "#6a1b9a", "#00695c"];
     const SIZE = 0.6;         // cube side length (width = height = depth)
     const STACK_STEP = 0.75;  // vertical spacing in stack (SIZE + 0.15 gap)
-    const GAP = 0.9;          // queue spacing
-    const LGAP = 1.4;         // linked list spacing
-    const LABEL_OFFSET = 0.55; // outside cube corner radius (SIZE * sqrt(3)/2 ≈ 0.52)
-    const DROP = 2.4;         // drop/pop animation distance
+    const GAP = 0.8;          // queue spacing
+    const LGAP = 1.3;         // linked list spacing
+    const DROP = 2.0;         // drop/pop animation distance (along -Z = screen up)
     let mode = "stack";
 
     async function callApi(path) {
@@ -83,28 +81,28 @@
       box.setAttribute("color", COLORS[index % COLORS.length]);
       block.appendChild(box);
 
-      // billboard wrapper at cube center so label always faces camera and stays outside the cube
-      const labelHolder = document.createElement("a-entity");
-      labelHolder.setAttribute("look-at", "[camera]");
+      // flat value label on the +Y face (facing camera), reading upright
       const label = document.createElement("a-text");
       label.setAttribute("value", String(value));
-      label.setAttribute("position", `0 0 ${LABEL_OFFSET}`);
+      label.setAttribute("position", `0 ${SIZE / 2 + 0.01} 0`);
+      label.setAttribute("rotation", "-90 0 0");
       label.setAttribute("align", "center");
+      label.setAttribute("baseline", "center");
       label.setAttribute("color", "#FFFFFF");
-      label.setAttribute("width", "3.5");
-      labelHolder.appendChild(label);
-      block.appendChild(labelHolder);
+      label.setAttribute("width", "2.6");
+      block.appendChild(label);
 
       return block;
     }
 
-    // ---------- STACK ----------
+    // ---------- STACK (bottom to top = decreasing Z) ----------
     function addStackBlock(value, index, animate) {
-      const y = index * STACK_STEP + SIZE / 2;
-      const block = makeBlock(value, index, `0 ${y} 0`);
+      const z = -index * STACK_STEP;
+      const y = SIZE / 2;
+      const block = makeBlock(value, index, `0 ${y} ${z}`);
       if (animate) {
         block.setAttribute("animation",
-          `property: position; from: 0 ${y + DROP} 0; to: 0 ${y} 0; dur: 500; easing: easeOutBounce`);
+          `property: position; from: 0 ${y} ${z - DROP}; to: 0 ${y} ${z}; dur: 500; easing: easeOutBounce`);
       }
       roots.stack.appendChild(block);
     }
@@ -116,18 +114,20 @@
       top.dataset.leaving = "1";
       const pos = top.getAttribute("position");
       top.setAttribute("animation",
-        `property: position; to: 0 ${pos.y + DROP} 0; dur: 400; easing: easeInQuad`);
+        `property: position; to: 0 ${pos.y} ${pos.z - DROP}; dur: 400; easing: easeInQuad`);
       setTimeout(() => top.remove(), 400);
     }
 
-    // ---------- QUEUE ----------
+    // ---------- QUEUE (left to right = increasing X) ----------
     function qx(i) { return i * GAP - GAP; }
 
     function addQueueBlock(value, index, animate) {
-      const block = makeBlock(value, index, `${qx(index)} ${SIZE / 2} 0`);
+      const x = qx(index);
+      const y = SIZE / 2;
+      const block = makeBlock(value, index, `${x} ${y} 0`);
       if (animate) {
         block.setAttribute("animation",
-          `property: position; from: ${qx(index)} ${SIZE / 2 + DROP} 0; to: ${qx(index)} ${SIZE / 2} 0; dur: 500; easing: easeOutBounce`);
+          `property: position; from: ${x} ${y} ${-DROP}; to: ${x} ${y} 0; dur: 500; easing: easeOutBounce`);
       }
       roots.queue.appendChild(block);
     }
@@ -139,7 +139,7 @@
       front.dataset.leaving = "1";
       const pos = front.getAttribute("position");
       front.setAttribute("animation",
-        `property: position; to: ${pos.x} ${pos.y + DROP} 0; dur: 400; easing: easeInQuad`);
+        `property: position; to: ${pos.x} ${pos.y} ${pos.z - DROP}; dur: 400; easing: easeInQuad`);
       setTimeout(() => front.remove(), 400);
       blocks.slice(1).forEach((b, i) => {
         b.setAttribute("animation__shift",
@@ -147,7 +147,7 @@
       });
     }
 
-    // ---------- LINKED LIST ----------
+    // ---------- LINKED LIST (left to right = increasing X) ----------
     function makeArrow(x) {
       const g = document.createElement("a-entity");
       g.setAttribute("position", `${x} ${SIZE / 2} 0`);
@@ -176,10 +176,11 @@
       const offset = (values.length - 1) * LGAP / 2;
       values.forEach((v, i) => {
         const x = i * LGAP - offset;
-        const block = makeBlock(v, i, `${x} ${SIZE / 2} 0`);
+        const y = SIZE / 2;
+        const block = makeBlock(v, i, `${x} ${y} 0`);
         if (i === newIndex) {
           block.setAttribute("animation",
-            `property: position; from: ${x} ${SIZE / 2 + DROP} 0; to: ${x} ${SIZE / 2} 0; dur: 500; easing: easeOutBounce`);
+            `property: position; from: ${x} ${y} ${-DROP}; to: ${x} ${y} 0; dur: 500; easing: easeOutBounce`);
         }
         root.appendChild(block);
         if (i < values.length - 1) root.appendChild(makeArrow(x + LGAP / 2));
