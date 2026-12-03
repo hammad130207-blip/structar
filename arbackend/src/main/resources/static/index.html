@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Structar</title>
   <script src="https://aframe.io/releases/1.4.2/aframe.min.js"></script>
+  <script src="https://unpkg.com/aframe-look-at-component@0.8.0/dist/aframe-look-at-component.min.js"></script>
   <script src="https://raw.githack.com/AR-js-org/AR.js/master/aframe/build/aframe-ar.js"></script>
   <style>
     #controls {
@@ -52,10 +53,13 @@
       queue: document.getElementById("queueRoot"),
       list: document.getElementById("listRoot")
     };
-    const COLORS = ["blue", "green", "orange", "red", "purple", "teal"];
-    const H = 0.8;    // block height
-    const GAP = 1.1;  // queue spacing
-    const LGAP = 1.7; // linked list spacing
+    const COLORS = ["#1565c0", "#2e7d32", "#e65100", "#c62828", "#6a1b9a", "#00695c"];
+    const SIZE = 0.6;         // cube side length (width = height = depth)
+    const STACK_STEP = 0.75;  // vertical spacing in stack (SIZE + 0.15 gap)
+    const GAP = 0.9;          // queue spacing
+    const LGAP = 1.4;         // linked list spacing
+    const LABEL_OFFSET = 0.55; // outside cube corner radius (SIZE * sqrt(3)/2 ≈ 0.52)
+    const DROP = 2.4;         // drop/pop animation distance
     let mode = "stack";
 
     async function callApi(path) {
@@ -71,32 +75,36 @@
       const block = document.createElement("a-entity");
       block.setAttribute("position", pos);
 
-      // cube-shaped block instead of a tall bar
+      // true cube with equal width, height, and depth
       const box = document.createElement("a-box");
-      box.setAttribute("scale", `${H} ${H} ${H}`);
+      box.setAttribute("width", SIZE);
+      box.setAttribute("height", SIZE);
+      box.setAttribute("depth", SIZE);
       box.setAttribute("color", COLORS[index % COLORS.length]);
       block.appendChild(box);
 
-      // number that always turns to face the camera
+      // billboard wrapper at cube center so label always faces camera and stays outside the cube
+      const labelHolder = document.createElement("a-entity");
+      labelHolder.setAttribute("look-at", "[camera]");
       const label = document.createElement("a-text");
-      label.setAttribute("value", value);
-      label.setAttribute("position", `0 0 ${H / 2 + 0.05}`);
+      label.setAttribute("value", String(value));
+      label.setAttribute("position", `0 0 ${LABEL_OFFSET}`);
       label.setAttribute("align", "center");
-      label.setAttribute("color", "white");
-      label.setAttribute("width", "6");
-      label.setAttribute("look-at", "[camera]");
-      block.appendChild(label);
+      label.setAttribute("color", "#FFFFFF");
+      label.setAttribute("width", "3.5");
+      labelHolder.appendChild(label);
+      block.appendChild(labelHolder);
 
       return block;
     }
 
     // ---------- STACK ----------
     function addStackBlock(value, index, animate) {
-      const y = index * H + H / 2;
+      const y = index * STACK_STEP + SIZE / 2;
       const block = makeBlock(value, index, `0 ${y} 0`);
       if (animate) {
         block.setAttribute("animation",
-          `property: position; from: 0 ${y + 3} 0; to: 0 ${y} 0; dur: 500; easing: easeOutBounce`);
+          `property: position; from: 0 ${y + DROP} 0; to: 0 ${y} 0; dur: 500; easing: easeOutBounce`);
       }
       roots.stack.appendChild(block);
     }
@@ -108,7 +116,7 @@
       top.dataset.leaving = "1";
       const pos = top.getAttribute("position");
       top.setAttribute("animation",
-        `property: position; to: 0 ${pos.y + 3} 0; dur: 400; easing: easeInQuad`);
+        `property: position; to: 0 ${pos.y + DROP} 0; dur: 400; easing: easeInQuad`);
       setTimeout(() => top.remove(), 400);
     }
 
@@ -116,10 +124,10 @@
     function qx(i) { return i * GAP - GAP; }
 
     function addQueueBlock(value, index, animate) {
-      const block = makeBlock(value, index, `${qx(index)} ${H / 2} 0`);
+      const block = makeBlock(value, index, `${qx(index)} ${SIZE / 2} 0`);
       if (animate) {
         block.setAttribute("animation",
-          `property: position; from: ${qx(index)} ${H / 2 + 3} 0; to: ${qx(index)} ${H / 2} 0; dur: 500; easing: easeOutBounce`);
+          `property: position; from: ${qx(index)} ${SIZE / 2 + DROP} 0; to: ${qx(index)} ${SIZE / 2} 0; dur: 500; easing: easeOutBounce`);
       }
       roots.queue.appendChild(block);
     }
@@ -131,31 +139,31 @@
       front.dataset.leaving = "1";
       const pos = front.getAttribute("position");
       front.setAttribute("animation",
-        `property: position; to: ${pos.x} ${pos.y + 3} 0; dur: 400; easing: easeInQuad`);
+        `property: position; to: ${pos.x} ${pos.y + DROP} 0; dur: 400; easing: easeInQuad`);
       setTimeout(() => front.remove(), 400);
       blocks.slice(1).forEach((b, i) => {
         b.setAttribute("animation__shift",
-          `property: position; to: ${qx(i)} ${H / 2} 0; dur: 400; easing: easeInOutQuad`);
+          `property: position; to: ${qx(i)} ${SIZE / 2} 0; dur: 400; easing: easeInOutQuad`);
       });
     }
 
     // ---------- LINKED LIST ----------
     function makeArrow(x) {
       const g = document.createElement("a-entity");
-      g.setAttribute("position", `${x} ${H / 2} 0`);
+      g.setAttribute("position", `${x} ${SIZE / 2} 0`);
       const shaft = document.createElement("a-cylinder");
-      shaft.setAttribute("radius", "0.05");
-      shaft.setAttribute("height", "0.4");
+      shaft.setAttribute("radius", "0.04");
+      shaft.setAttribute("height", "0.35");
       shaft.setAttribute("rotation", "0 0 90");
-      shaft.setAttribute("position", "-0.1 0 0");
+      shaft.setAttribute("position", "-0.08 0 0");
       shaft.setAttribute("color", "white");
       g.appendChild(shaft);
       const head = document.createElement("a-cone");
-      head.setAttribute("radius-bottom", "0.15");
+      head.setAttribute("radius-bottom", "0.12");
       head.setAttribute("radius-top", "0");
-      head.setAttribute("height", "0.25");
+      head.setAttribute("height", "0.22");
       head.setAttribute("rotation", "0 0 -90");
-      head.setAttribute("position", "0.2 0 0");
+      head.setAttribute("position", "0.18 0 0");
       head.setAttribute("color", "white");
       g.appendChild(head);
       return g;
@@ -168,10 +176,10 @@
       const offset = (values.length - 1) * LGAP / 2;
       values.forEach((v, i) => {
         const x = i * LGAP - offset;
-        const block = makeBlock(v, i, `${x} ${H / 2} 0`);
+        const block = makeBlock(v, i, `${x} ${SIZE / 2} 0`);
         if (i === newIndex) {
           block.setAttribute("animation",
-            `property: position; from: ${x} ${H / 2 + 3} 0; to: ${x} ${H / 2} 0; dur: 500; easing: easeOutBounce`);
+            `property: position; from: ${x} ${SIZE / 2 + DROP} 0; to: ${x} ${SIZE / 2} 0; dur: 500; easing: easeOutBounce`);
         }
         root.appendChild(block);
         if (i < values.length - 1) root.appendChild(makeArrow(x + LGAP / 2));
